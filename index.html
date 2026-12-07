@@ -876,11 +876,14 @@ function initUndo(){
      and the running stint keeps its start. */
   const totals = {};
   initState.list.forEach(c => { totals[c.id] = [c.turnMs || 0, c.lastStint || 0]; });
+  const beforeIds = new Set(initState.list.map(c => c.id));
   try {
     const v = JSON.parse(s);
     initState.list = v.list; initState.turnId = v.turnId; initState.round = v.round;
     initState.started = v.started; initState.manual = v.manual;
   } catch (e) { return; }
+  const afterIds = new Set(initState.list.map(c => c.id));
+  beforeIds.forEach(id => { if (!afterIds.has(id)) initListGone.add(id); });
   initState.list.forEach(c => { if (totals[c.id]) { c.turnMs = totals[c.id][0]; c.lastStint = totals[c.id][1]; } });
   /* The combat log is a record of the fight, not board state: it
      is never rewound, even when the act it describes is undone. */
@@ -923,7 +926,9 @@ function archiveInitiative(){
   initState.saved = mergedSaved.slice(0, 20);
   initState.list = []; initState.turnId = null; initState.round = 1; initState.started = false;
   initState.manual = false; initState.log = []; initState.turnStart = null; initState.turnPaused = null;
+  initArchiveSave = true;
   saveInitiative();
+  initArchiveSave = false;
 }
 function renderInitSaved(){
   const wrap = $("initSaved"); if (!wrap) return;
@@ -966,6 +971,7 @@ function renderInitSaved(){
 }
 function initLoadSaved(idx){
   const entry = (initState.saved || [])[idx]; if (!entry) return;
+  initState.list.forEach(c => initListGone.add(c.id));
   if (initState.list.length) archiveInitiative();
   initState.list = (entry.list || []).map((c, i) => {
     const n = initNorm(Object.assign({}, c, { id: initUid(), seq: i + 1 }));
@@ -1489,6 +1495,7 @@ function renderInitiative(){
     const wasRunning = initState.turnId === gone && !!initState.turnStart;
     if (initState.turnId === gone) initCloseStint(gone, true);
     initState.list = initState.list.filter(x => x.id !== gone);
+    initListGone.add(gone);
     if (!initState.started || initState.turnId === gone) { const r = initSorted(); initState.turnId = r.length ? r[0].id : null; }
     if (wasRunning) { if (initState.list.length) initOpenStint(); else initState.turnStart = null; }
     /* A blank scenario starts with a blank log: when the board
@@ -1712,6 +1719,8 @@ let initLastKnown = null;
 let initBoardTouched = false;
 const initSavedGone = new Set();
 const initPartyGone = new Set();
+const initListGone = new Set();
+let initArchiveSave = false;
 function initMergeSavedParty(snap, cur){
   if (!cur) return snap;
   if (Array.isArray(cur.saved)) {
@@ -1729,6 +1738,59 @@ function initMergeSavedParty(snap, cur){
   }
   return snap;
 }
+/* Board merge (fix, 2026-12-06): the saved/party merge above has
+   always unioned those two lists, but the board itself — the
+   combatants, the round, the log — went to the store as one
+   whole snapshot, so a save written from a state taken before
+   another page's last save silently deleted what that page had
+   done (proven in the two-client hunt: one page's damage save
+   erased a combatant the other page had just added). When the
+   store has moved past the revision this snapshot was taken
+   from, and the mover was another page, the snapshot is merged
+   against the store instead: combatants union by id (entries
+   this page deliberately removed stay removed — initListGone),
+   a combatant this page never touched takes the store's newer
+   version, log lines from both sides survive, and the round,
+   turn and clock fields follow whichever side actually changed
+   them. Archive saves never merge the board (initArchiveSave):
+   the open/close rule's blank write stays exactly as ruled. */
+function initMergeBoard(snap, cur, base){
+  if (!cur || !Array.isArray(cur.list)) return false;
+  if (snap.fight !== cur.fight) return false;
+  let changed = false;
+  const baseList = (base && Array.isArray(base.list)) ? base.list : [];
+  const baseById = new Map(baseList.map(c => [c.id, JSON.stringify(c)]));
+  const curById = new Map(cur.list.map(c => [c.id, c]));
+  const snapIds = new Set(snap.list.map(c => c.id));
+  snap.list = snap.list.map(c => {
+    const cv = curById.get(c.id);
+    if (cv && baseById.get(c.id) === JSON.stringify(c) && JSON.stringify(cv) !== JSON.stringify(c)) { changed = true; return JSON.parse(JSON.stringify(cv)); }
+    return c;
+  });
+  cur.list.forEach(c => {
+    if (!snapIds.has(c.id) && !initListGone.has(c.id)) { snap.list.push(JSON.parse(JSON.stringify(c))); changed = true; }
+  });
+  /* Log: the store's lines plus any lines this page holds past
+     the store's count of them — both sides' records survive. A
+     deliberate Clear log (empty snapshot over a non-empty base)
+     stands as a wipe, not a merge. */
+  const baseLog = (base && Array.isArray(base.log)) ? base.log : [];
+  const curLog = Array.isArray(cur.log) ? cur.log : [];
+  if (!((snap.log || []).length === 0 && baseLog.length > 0)) {
+    const snapCounts = new Map();
+    (snap.log || []).forEach(l => snapCounts.set(l, (snapCounts.get(l) || 0) + 1));
+    const seen = new Map();
+    curLog.forEach(l => seen.set(l, (seen.get(l) || 0) + 1));
+    const mergedLog = curLog.slice();
+    (snap.log || []).forEach(l => { const have = seen.get(l) || 0; if (have < (snapCounts.get(l) || 0)) { mergedLog.push(l); seen.set(l, have + 1); } });
+    if (JSON.stringify(mergedLog) !== JSON.stringify(snap.log)) { snap.log = mergedLog; changed = true; }
+  }
+  ["round", "turnId", "started", "manual", "turnStart", "turnPaused", "rolling", "parked"].forEach(k => {
+    const bv = base ? base[k] : undefined;
+    if (JSON.stringify(snap[k]) === JSON.stringify(bv) && JSON.stringify(cur[k]) !== JSON.stringify(bv)) { snap[k] = cur[k]; changed = true; }
+  });
+  return changed;
+}
 function saveInitiative(){
   /* Touched is set before the db check (fix, 2026-11-19): a
      board worked in a tab whose store client never came up
@@ -1739,6 +1801,9 @@ function saveInitiative(){
   initDirty = true;
   const myGen = ++initSaveGen;
   const snap = JSON.parse(JSON.stringify(initState));
+  const snapBaseRev = initRev;
+  const snapBase = initLastKnown ? JSON.parse(JSON.stringify(initLastKnown)) : null;
+  const archiveSave = initArchiveSave;
   initSaveChain = initSaveChain.then(async () => {
     try {
       let cur = null;
@@ -1749,6 +1814,10 @@ function saveInitiative(){
       if (cur && typeof cur.rev === "number" && cur.rev > initRev) initRev = cur.rev;
       if (cur) initLastKnown = cur;
       initMergeSavedParty(snap, cur);
+      let boardMerged = false;
+      if (!archiveSave && cur && cur.by !== initWriter && typeof cur.rev === "number" && cur.rev > snapBaseRev) {
+        boardMerged = initMergeBoard(snap, cur, snapBase);
+      }
       snap.rev = ++initRev;
       snap.by = initWriter;
       await db.from(SETTINGS_TABLE).upsert(
@@ -1760,6 +1829,20 @@ function saveInitiative(){
         /* Show this page the entries the merge preserved. */
         if (JSON.stringify(initState.saved) !== JSON.stringify(snap.saved)) { initState.saved = snap.saved; renderInitSaved(); }
         if (JSON.stringify(initState.party) !== JSON.stringify(snap.party)) { initState.party = snap.party; renderParty(); }
+        if (boardMerged) {
+          /* Show this page the board the merge preserved — unless
+             the user's finger is in the panel right now; then the
+             next poll syncs it, same as any other read. */
+          const panelEl = $("initiativePanel");
+          if (!(panelEl && panelEl.contains(document.activeElement))) {
+            initState.list = snap.list; initState.log = snap.log;
+            initState.round = snap.round; initState.turnId = snap.turnId;
+            initState.started = snap.started; initState.manual = snap.manual;
+            initState.turnStart = snap.turnStart; initState.turnPaused = snap.turnPaused;
+            initState.rolling = snap.rolling; initState.parked = snap.parked;
+            renderInitiative();
+          }
+        }
       }
     } catch (e) {}
     if (myGen === initSaveGen) initDirty = false;
@@ -1963,6 +2046,7 @@ function initClear(){
   sessionSettle();
   const endedMs = initState.started ? sessionTally.combatMs : 0;
   initSnapshot();
+  initState.list.forEach(c => initListGone.add(c.id));
   initState = { list: [], turnId: null, round: 1, started: false, saved: initState.saved || [], party: initState.party || [], log: [], manual: false, turnStart: null, turnPaused: null, rolling: initState.rolling, fight: initState.fight || "A", parked: initState.parked || null };
   /* The fresh board's log opens with the ended fight's record. */
   if (endedMs >= 1000) initLog("Combat ended — " + fmtClock(endedMs) + " in combat.");
