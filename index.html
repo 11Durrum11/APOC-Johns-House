@@ -2732,7 +2732,7 @@ window.addEventListener("pagehide", () => {
   document.addEventListener("pointermove", e => {
     if (target && (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12)) { cancel(); hide(); }
   }, true);
-  ["pointerup", "pointercancel"].forEach(t => document.addEventListener(t, () => { cancel(); setTimeout(hide, 60); }, true));
+  ["pointerup", "pointercancel"].forEach(t => document.addEventListener(t, () => { cancel(); setTimeout(hide, 120); }, true));
   document.addEventListener("scroll", () => { cancel(); clearHover(); }, true);
   document.addEventListener("click", e => {
     if (fired) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); fired = false; }
