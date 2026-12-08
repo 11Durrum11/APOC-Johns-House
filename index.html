@@ -240,6 +240,9 @@
   #initiativePanel .init-pic img{width:100%;height:100%;object-fit:cover;display:block}
   #initiativePanel .init-saved-pic{width:20px;height:20px;object-fit:cover;border-radius:4px;vertical-align:-5px}
   #initiativePanel .init-pic-chooser{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;padding:.5rem .6rem;margin:.35rem 0;border:1px solid var(--card-border);border-radius:10px;background:hsl(222,20%,14%)}
+  #initPicZoom{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center}
+  #initPicZoom[hidden]{display:none}
+  #initPicZoom img{max-width:92vw;max-height:84vh;border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
   #initiativePanel .init-pic-chooser[hidden]{display:none}
   #initiativePanel .init-pic-for{font-weight:700}
   #initiativePanel .init-pic-chooser input[type="url"]{font:inherit;flex:1 1 12rem;padding:.4rem .55rem;border:1px solid var(--card-border);border-radius:8px;background:transparent;color:var(--foreground)}
@@ -500,7 +503,7 @@
     </div>
   </div>
   <script>
-  (function(){var el=document.getElementById('initVer');if(!el)return;var BUILD='2026-12-07-2313';fetch('version.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(!j)return;if(j.display)el.textContent='v'+j.display;try{
+  (function(){var el=document.getElementById('initVer');if(!el)return;var BUILD='2026-12-07-2317';fetch('version.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(!j)return;if(j.display)el.textContent='v'+j.display;try{
     /* Self-bust (Shaun, 2026-12-07): if the served build is newer
        than the build baked into this document, this page is a stale
        cached copy — reload once through a cache-busted URL so the
@@ -572,7 +575,7 @@
       <button type="button" class="btn" id="initPicCloseBtn" data-nohold aria-label="Close the picture picker" title="Close the picture picker">✕</button>
       <button type="button" class="btn" id="initPicRemoveBtn" title="Take the picture off — the slot goes back to empty">Remove</button>
       <span class="init-pic-note" id="initPicNote"></span>
-    </div><input type="file" id="initPicFile" accept="image/*" hidden title="The device file picker for picture uploads"><div class="init-list" id="initList"></div></div>
+    </div><div id="initPicZoom" hidden><img id="initPicZoomImg" alt=""></div><input type="file" id="initPicFile" accept="image/*" hidden title="The device file picker for picture uploads"><div class="init-list" id="initList"></div></div>
     <div class="init-block" data-block="log"><div class="init-log" id="initLog"></div></div>
   </section>
 </div>
@@ -1992,8 +1995,57 @@ $("initClearLogBtn").addEventListener("click", initClearLog);
    hover tooltip. On a scrolled board the chooser also scrolls
    itself into view when it opens (initPicOpen) — it stands at
    the top of the list block, and opening above the visible
-   screen read as a dead press. */
+   screen read as a dead press. Holding a slot that HAS a picture
+   enlarges the picture instead of doing anything else (Shaun,
+   2026-12-07): a 550ms hold opens the full-screen zoom and the
+   release click is swallowed, so the chooser stays shut; a tap
+   on the zoom dismisses it. A quick tap on the slot still opens
+   the chooser, and a slot with no picture keeps the plain
+   fire-on-release behaviour. */
 let initPicTarget = null;
+/* Hold-to-enlarge for slots that carry a picture (see the note
+   above). Delegated at the document level, capture phase, the
+   same pattern the press-and-hold help uses. */
+let initPicZoomTimer = null, initPicZoomSwallow = false;
+function initPicZoomShow(url){
+  const z = $("initPicZoom"), im = $("initPicZoomImg");
+  if (!z || !im) return;
+  im.src = url; z.hidden = false;
+}
+function initPicZoomHide(){
+  const z = $("initPicZoom");
+  if (z) z.hidden = true;
+}
+document.addEventListener("pointerdown", (e) => {
+  const slot = e.target && e.target.closest ? e.target.closest("[data-init-pic], [data-party-pic]") : null;
+  if (!slot) return;
+  const isRow = slot.hasAttribute("data-init-pic");
+  const id = isRow ? slot.getAttribute("data-init-pic") : slot.getAttribute("data-party-pic");
+  const src = isRow ? initState.list : (initState.party || []);
+  const o = src.find(x => x.id === id);
+  if (!o || !o.pic) return;
+  clearTimeout(initPicZoomTimer);
+  initPicZoomTimer = setTimeout(() => {
+    initPicZoomSwallow = true;
+    initPicZoomShow(o.pic);
+    setTimeout(() => { initPicZoomSwallow = false; }, 2000);
+  }, 550);
+}, true);
+document.addEventListener("pointerup", () => clearTimeout(initPicZoomTimer), true);
+document.addEventListener("pointercancel", () => clearTimeout(initPicZoomTimer), true);
+document.addEventListener("click", (e) => {
+  if (!initPicZoomSwallow) return;
+  const slot = e.target && e.target.closest ? e.target.closest("[data-init-pic], [data-party-pic]") : null;
+  const onZoom = e.target && e.target.closest ? e.target.closest("#initPicZoom") : null;
+  if (slot || onZoom) {
+    /* The release that completes the opening hold: swallow it —
+       it lands on the now-open zoom, and the zoom stays up until
+       a fresh tap dismisses it. */
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    initPicZoomSwallow = false;
+  }
+}, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") initPicZoomHide(); }, true);
 function initPicObj(){
   if (!initPicTarget) return null;
   const src = initPicTarget.kind === "party" ? (initState.party || []) : initState.list;
@@ -2037,6 +2089,7 @@ function initPicSet(url){
   initPicClose();
 }
 $("initPicCloseBtn").addEventListener("click", initPicClose);
+$("initPicZoom").addEventListener("click", initPicZoomHide);
 $("initPicRemoveBtn").addEventListener("click", () => initPicSet(""));
 $("initPicUrlBtn").addEventListener("click", () => {
   const v = $("initPicUrl").value.trim();
