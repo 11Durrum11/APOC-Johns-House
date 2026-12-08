@@ -1,16 +1,17 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- APOC-GATE v1.1 — shared-password gate (Shaun's order, 2026-11-23; persistent-unlock amendment same day). One unlock per device/browser is permanent — it asks again only if storage is cleared or a new device/browser is used. When locked, this script writes the gate and stops the page: no page content, scripts, or data load behind it. -->
+<!-- APOC-GATE v1.2 — shared-password gate (Shaun's order, 2026-11-23; persistent-unlock amendment same day; cookie fallback added 2026-12-07). One unlock per device/browser is permanent — it asks again only if storage is cleared or a new device/browser is used. The unlock is kept in localStorage AND in a cookie: where storage is blocked or partitioned (some in-app browsers), the cookie alone carries it, so the gate cannot reload into itself forever. When locked, this script writes the gate and stops the page: no page content, scripts, or data load behind it. -->
 <script>
 (function () {
   var KEY = 'apoc_gate_until';
-  function ok() { try { return localStorage.getItem(KEY) !== null; } catch (e) { return false; } }
+  function ok() { try { if (localStorage.getItem(KEY) !== null) return true; } catch (e) {} try { var cs = document.cookie.split(';'); for (var i = 0; i < cs.length; i++) { if (cs[i].replace(/^\s+/, '') === 'apoc_gate=1') return true; } } catch (e) {} return false; }
   if (ok()) return;
   window.__apocTry = function () {
     var inp = document.getElementById('apocGatePw');
     if (inp && inp.value === 'APOC') {
       try { localStorage.setItem(KEY, '1'); } catch (e) {}
+      try { document.cookie = 'apoc_gate=1; max-age=31536000; path=/; SameSite=Lax'; } catch (e) {}
       location.reload();
     } else {
       var err = document.getElementById('apocGateErr');
@@ -503,7 +504,7 @@
     </div>
   </div>
   <script>
-  (function(){var el=document.getElementById('initVer');if(!el)return;var BUILD='2026-12-07-2317';fetch('version.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(!j)return;if(j.display)el.textContent='v'+j.display;try{
+  (function(){var el=document.getElementById('initVer');if(!el)return;var BUILD='2026-12-07-2323';fetch('version.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(!j)return;if(j.display)el.textContent='v'+j.display;try{
     /* Self-bust (Shaun, 2026-12-07): if the served build is newer
        than the build baked into this document, this page is a stale
        cached copy — reload once through a cache-busted URL so the
@@ -591,7 +592,7 @@ try {
   if (window.supabase) db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 } catch (e) { db = null; }
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 /* ================= Scenes + background slideshow (the hub's own) ================= */
 const SCENES = {
@@ -1234,7 +1235,7 @@ function renderParty(){
     initState.party = (initState.party || []).filter(x => x.id !== b.dataset.partyDel);
     saveInitiative(); renderParty();
   }));
-  wrap.querySelectorAll("[data-party-pic]").forEach(b => b.addEventListener("click", () => initPicOpen("party", b.dataset.partyPic)));
+  wrap.querySelectorAll("[data-party-pic]").forEach(b => b.addEventListener("click", () => { if (Date.now() - initPicPtrOpenAt < 600) return; initPicOpen("party", b.dataset.partyPic); }));
 }
 const ROW1_KEYS = ["drag","turn","pic","name","notes","init","roll","mod","ac","fort","ref","will","dup","toparty","del"];
 const ROW2_KEYS = ["delay","ready","surprised","clocks","hp","tmp","nl","cr","amt","hint","status"];
@@ -1410,7 +1411,7 @@ function renderInitiative(){
     const c = find(b.dataset.initRoll);
     if (c) { c.init = initRoll(c.mod); initPinTop(); saveInitiative(); renderInitiative(); }
   }));
-  wrap.querySelectorAll("[data-init-pic]").forEach(b => b.addEventListener("click", () => initPicOpen("row", b.dataset.initPic)));
+  wrap.querySelectorAll("[data-init-pic]").forEach(b => b.addEventListener("click", () => { if (Date.now() - initPicPtrOpenAt < 600) return; initPicOpen("row", b.dataset.initPic); }));
   wrap.querySelectorAll("[data-init-step]").forEach(b => b.addEventListener("click", () => {
     const c = find(b.dataset.for);
     if (c) {
@@ -1683,15 +1684,15 @@ async function loadInitiative(){
     if (v && (v.rev || 0) < initRev) { initLoaded = true; return; }
     if (v && Array.isArray(v.list)) { initState = {
       list: v.list.map(initNorm),
-      turnId: v.turnId ?? null,
+      turnId: v.turnId == null ? null : v.turnId,
       round: v.round || 1,
       started: !!v.started,
       saved: Array.isArray(v.saved) ? v.saved : [],
       party: Array.isArray(v.party) ? v.party.map(partyNorm) : [],
       log: Array.isArray(v.log) ? v.log : [],
       manual: !!v.manual,
-      turnStart: v.turnStart ?? null,
-      turnPaused: v.turnPaused ?? null,
+      turnStart: v.turnStart == null ? null : v.turnStart,
+      turnPaused: v.turnPaused == null ? null : v.turnPaused,
       rolling: !!v.rolling,
       fight: v.fight === "B" ? "B" : "A",
       parked: (v.parked && typeof v.parked === "object") ? v.parked : null
@@ -2046,6 +2047,31 @@ document.addEventListener("click", (e) => {
   }
 }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") initPicZoomHide(); }, true);
+/* The slots also open on pointerup directly (Shaun, 2026-12-07):
+   a press that starts and ends on the slot opens the chooser from
+   the pointer events themselves, so a browser or container that
+   eats the synthesized click — or never synthesizes one — cannot
+   kill the press. The click listeners stay as the path for
+   anything the pointer path misses; a stamp keeps the two from
+   opening the chooser twice for one press. The hold-to-enlarge
+   keeps its release, and the free-form editor keeps its taps
+   while arranging. */
+let initPicPress = null, initPicPtrOpenAt = 0;
+document.addEventListener("pointerdown", (e) => {
+  const slot = e.target && e.target.closest ? e.target.closest("[data-init-pic], [data-party-pic]") : null;
+  initPicPress = slot ? { el: slot, row: slot.hasAttribute("data-init-pic") } : null;
+}, true);
+document.addEventListener("pointercancel", () => { initPicPress = null; }, true);
+document.addEventListener("pointerup", (e) => {
+  const rec = initPicPress; initPicPress = null;
+  if (!rec) return;
+  if (initPicZoomSwallow) return;
+  if (document.body.classList.contains("init-arranging")) return;
+  const slot = e.target && e.target.closest ? e.target.closest("[data-init-pic], [data-party-pic]") : null;
+  if (!slot || slot !== rec.el) return;
+  initPicPtrOpenAt = Date.now();
+  initPicOpen(rec.row ? "row" : "party", rec.el.getAttribute(rec.row ? "data-init-pic" : "data-party-pic"));
+}, true);
 function initPicObj(){
   if (!initPicTarget) return null;
   const src = initPicTarget.kind === "party" ? (initState.party || []) : initState.list;
