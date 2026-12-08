@@ -1972,7 +1972,10 @@ $("initClearLogBtn").addEventListener("click", initClearLog);
    the slot dead for a hold-style press — the chooser never opened.
    Exempt, the slot fires on release at any press length, like the
    chooser's own close button; its title still serves the laptop
-   hover tooltip. */
+   hover tooltip. On a scrolled board the chooser also scrolls
+   itself into view when it opens (initPicOpen) — it stands at
+   the top of the list block, and opening above the visible
+   screen read as a dead press. */
 let initPicTarget = null;
 function initPicObj(){
   if (!initPicTarget) return null;
@@ -1983,6 +1986,19 @@ function initPicOpen(kind, id){
   initPicTarget = { kind, id };
   const ch = $("initPicChooser"); if (ch) ch.hidden = false;
   initPicPaint();
+  /* The chooser stands at the top of the list block; on a scrolled
+     board it opened above the visible screen and the press looked
+     dead (fix, 2026-12-07). Bring it into view on every open, then
+     clear the sticky action bar, which would otherwise cover its
+     first line. */
+  if (ch && !ch.hidden) {
+    ch.scrollIntoView({ block: "nearest" });
+    const bar = document.querySelector("#initiativePanel .init-controls");
+    if (bar) {
+      const br = ch.getBoundingClientRect(), bb = bar.getBoundingClientRect();
+      if (br.top < bb.bottom + 6) window.scrollBy(0, br.top - bb.bottom - 6);
+    }
+  }
 }
 function initPicClose(){
   initPicTarget = null;
