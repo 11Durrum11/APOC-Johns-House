@@ -1186,7 +1186,7 @@ function renderParty(){
   const num = v => (v === null || v === undefined ? "" : v);
   wrap.innerHTML = (initState.party || []).map(p => {
     const seg = {
-      pic: '<button type="button" class="init-pic' + (p.pic ? ' has' : '') + '" data-mk="pic" data-mkgrp="partyrow" data-party-pic="' + p.id + '" aria-label="Picture for ' + esc(p.name) + '" title="' + (p.pic ? 'Picture for ' + esc(p.name) + ' — tap to change or remove it; it comes along when they join the fight' : 'Add a picture for ' + esc(p.name) + ' — tap to upload one or paste a link; it comes along when they join the fight') + '">' + (p.pic ? '<img src="' + esc(p.pic) + '" alt="">' : '<span aria-hidden="true">🖼</span>') + '</button>',
+      pic: '<button type="button" class="init-pic' + (p.pic ? ' has' : '') + '" data-nohold data-mk="pic" data-mkgrp="partyrow" data-party-pic="' + p.id + '" aria-label="Picture for ' + esc(p.name) + '" title="' + (p.pic ? 'Picture for ' + esc(p.name) + ' — tap to change or remove it; it comes along when they join the fight' : 'Add a picture for ' + esc(p.name) + ' — tap to upload one or paste a link; it comes along when they join the fight') + '">' + (p.pic ? '<img src="' + esc(p.pic) + '" alt="">' : '<span aria-hidden="true">🖼</span>') + '</button>',
       name: '<input type="text" class="init-party-name" data-mk="name" data-mkgrp="partyrow" value="' + esc(p.name) + '" aria-label="Party member name" title="Party member\'s name" data-party-name="' + p.id + '">',
       mod: '<label class="init-lab" data-mk="mod" data-mkgrp="partyrow">Mod <input type="number" value="' + (p.mod || 0) + '" aria-label="Initiative modifier" title="Initiative modifier — rolled when they join the fight" data-party-mod="' + p.id + '"></label>',
       ac: '<label class="init-lab" data-mk="ac" data-mkgrp="partyrow">AC <input type="number" value="' + num(p.ac) + '" aria-label="Armour class" title="Armour class" data-party-ac="' + p.id + '"></label>',
@@ -1282,7 +1282,7 @@ function renderInitiative(){
     const seg1 = {
       drag: '<span class="init-drag" data-mk="drag" data-mkgrp="row1" data-drag="' + c.id + '" title="Drag to move this combatant in the order by hand" aria-hidden="true">⠿</span>',
       turn: '<span class="init-turn" data-mk="turn" data-mkgrp="row1" aria-hidden="true">\u25B6</span>',
-      pic: '<button type="button" class="init-pic' + (c.pic ? ' has' : '') + '" data-mk="pic" data-mkgrp="row1" data-init-pic="' + c.id + '" aria-label="Picture for ' + esc(c.name) + '" title="' + (c.pic ? 'Picture for ' + esc(c.name) + ' — tap to change or remove it' : 'Add a picture for ' + esc(c.name) + ' — tap to upload one or paste a link') + '">' + (c.pic ? '<img src="' + esc(c.pic) + '" alt="">' : '<span aria-hidden="true">🖼</span>') + '</button>',
+      pic: '<button type="button" class="init-pic' + (c.pic ? ' has' : '') + '" data-nohold data-mk="pic" data-mkgrp="row1" data-init-pic="' + c.id + '" aria-label="Picture for ' + esc(c.name) + '" title="' + (c.pic ? 'Picture for ' + esc(c.name) + ' — tap to change or remove it' : 'Add a picture for ' + esc(c.name) + ' — tap to upload one or paste a link') + '">' + (c.pic ? '<img src="' + esc(c.pic) + '" alt="">' : '<span aria-hidden="true">🖼</span>') + '</button>',
       name: '<span class="init-name' + (dead ? ' struck' : '') + '" data-mk="name" data-mkgrp="row1">' + esc(c.name) + '</span>',
       notes: '<input type="text" class="init-notes" data-mk="notes" data-mkgrp="row1" placeholder="Notes" aria-label="Notes for ' + esc(c.name) + '" title="Notes for this combatant \u2014 saved with them" data-init-notes="' + c.id + '" value="' + esc(c.notes || "") + '">',
       init: '<label class="init-lab" data-mk="init" data-mkgrp="row1">Init <input class="init-val" type="number" value="' + num(c.init) + '" aria-label="Initiative for ' + esc(c.name) + '" title="Initiative total \u2014 change it and the order re-sorts" data-init-val="' + c.id + '"></label>',
@@ -1966,7 +1966,13 @@ $("initClearLogBtn").addEventListener("click", initClearLog);
    roster member carries a small picture — a URL in the shared
    state, never a blob. Upload is the primary route (the file
    goes to the same cody-artwork bucket the Tavern uses, under
-   portraits/); pasting a link is the fallback. */
+   portraits/); pasting a link is the fallback. The slots carry
+   data-nohold (fix, 2026-12-07): the press-and-hold help swallows
+   the release click of any press over 550ms by design, which left
+   the slot dead for a hold-style press — the chooser never opened.
+   Exempt, the slot fires on release at any press length, like the
+   chooser's own close button; its title still serves the laptop
+   hover tooltip. */
 let initPicTarget = null;
 function initPicObj(){
   if (!initPicTarget) return null;
