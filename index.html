@@ -500,7 +500,24 @@
     </div>
   </div>
   <script>
-  (function(){var el=document.getElementById('initVer');if(!el)return;fetch('version.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&j.display)el.textContent='v'+j.display;}).catch(function(){});})();
+  (function(){var el=document.getElementById('initVer');if(!el)return;var BUILD='2026-12-07-2313';fetch('version.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(!j)return;if(j.display)el.textContent='v'+j.display;try{
+    /* Self-bust (Shaun, 2026-12-07): if the served build is newer
+       than the build baked into this document, this page is a stale
+       cached copy — reload once through a cache-busted URL so the
+       fresh build lands by itself. Guarded two ways (the bust URL
+       itself, and a per-version session marker) so it can never
+       reload twice for the same version step. */
+    if(j.version && j.version>BUILD){
+      var u=new URL(location.href),seen=false;
+      if(u.searchParams.get('v')===j.version)seen=true;
+      try{ if(sessionStorage.getItem('apoc-bust-'+j.version))seen=true; }catch(e){}
+      if(!seen){
+        try{ sessionStorage.setItem('apoc-bust-'+j.version,'1'); }catch(e){}
+        u.searchParams.set('v',j.version);
+        location.replace(u.toString());
+      }
+    }
+  }catch(e){}}).catch(function(){});})();
   </script>
   <section class="panel" id="initiativePanel" aria-label="John's House Initiative Tracker">
     <div class="init-block" data-block="header">
